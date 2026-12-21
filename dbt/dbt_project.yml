@@ -1,0 +1,37 @@
+name: bulletin
+version: "1.0.0"
+config-version: 2
+
+profile: bulletin 
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+seeds:
+  bulletin:
+    +schema: raw
+    clinical_neonatal:
+      +column_types: {reporting_month: varchar}
+    governance:
+      +column_types:
+        protocol_last_updated: varchar
+        death_audits_conducted_pct: varchar
+        staff_trained_on_protocol_pct: varchar
+        hmis_reporting_completeness: varchar
+        bag_mask_ventilation_competency: varchar
+        thermal_care_protocol_compliance: varchar
+        infection_prevention_score: varchar
+    healthcare_workers:
+      +column_types: {last_neonatal_training_date: varchar}
+    operations:
+      +column_types: {referral_feedback_rate: varchar}
+
+models:
+  bulletin:
+    bronze: {+schema: bronze, +materialized: table}
+    silver: {+schema: silver, +materialized: view}
+    gold:   {+schema: gold,   +materialized: table}

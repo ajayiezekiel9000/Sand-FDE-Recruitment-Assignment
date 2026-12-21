@@ -1,0 +1,161 @@
+version: 2
+
+# ---------------------------------------------------------------------------
+# GOLD: bulletin-ready tables for Superset. Built only from reportable silver
+# rows (is_reportable = true). Every rate is recalculated from summed counts at
+# its own level, never averaged from facility rates.
+# ---------------------------------------------------------------------------
+
+models:
+
+  - name: facility_quarter_gold
+    description: >
+      Bulletin facts per facility per quarter: volumes, deaths by cause and
+      rates, with facility attributes. Grouped by tier_level (reliable), not by
+      the facility type in the name. Counts are kept next to every rate so
+      Superset can re-aggregate correctly.
+    data_tests:
+      - unique:
+          column_name: "facility_id || '-' || quarter_label"
+
+    columns:
+      - name: facility_id
+        data_type: text
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('facilities_silver')
+                field: facility_id
+
+      - name: quarter_label
+        data_type: text
+        description: Quarter, e.g. 2024-Q3.
+        data_tests: [not_null]
+
+      - name: months_reported
+        data_type: bigint
+        description: Reportable months in the quarter for this facility.
+
+      - name: is_complete_quarter
+        data_type: boolean
+        description: True when all three months of the quarter are in the extract.
+
+      - name: neonatal_mortality_rate
+        data_type: numeric
+        description: Neonatal deaths (0-28 days) per 1,000 live births.
+
+      - name: early_neonatal_mortality_rate
+        data_type: numeric
+        description: Deaths in the first 7 days per 1,000 live births.
+
+      - name: stillbirth_rate
+        data_type: numeric
+        description: Stillbirths per 1,000 total births.
+
+      - name: preterm_birth_pct
+        data_type: numeric
+        description: Preterm births (28-37 weeks) as % of live births.
+
+      - name: low_birth_weight_pct
+        data_type: numeric
+        description: Births under 2,500 g as % of live births.
+
+      - name: apgar_below_7_pct
+        data_type: numeric
+        description: Births with Apgar below 7 at 5 minutes as % of live births.
+
+  - name: kpi_quarterly_gold
+    description: >
+      Bulletin KPIs per quarter at national, province and tier level, for KPI
+      cards and trend charts. Incomplete quarters are kept and flagged.
+    data_tests:
+      - unique:
+          column_name: "geography_level || '-' || geography || '-' || quarter_label"
+
+    columns:
+      - name: geography_level
+        data_type: text
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['National', 'Province', 'Tier']
+
+      - name: is_complete_quarter
+        data_type: boolean
+        description: False for quarters with missing months (2024-Q4 has no December).
+
+  - name: kpi_trend_gold
+    description: >
+      Latest complete quarter vs the previous complete quarter (found from the
+      data: 2024-Q3 vs 2024-Q2 in this extract), one row per geography and metric.
+    data_tests:
+      - unique:
+          column_name: "geography_level || '-' || geography || '-' || metric"
+    columns:
+
+      - name: current_value
+        data_type: numeric
+        data_tests: [not_null]
+
+      - name: previous_value
+        data_type: numeric
+        data_tests: [not_null]
+
+      - name: pct_change
+        data_type: numeric
+        description: Change as % of the previous value.
+
+  - name: top10_facilities_gold
+    description: >
+      Top 10 facilities by deliveries in the latest complete quarter, with the
+      change against the previous complete quarter. Ties broken by facility_id.
+    columns:
+      - name: volume_rank
+        data_type: bigint
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+                quote: false
+
+      - name: facility_name
+        data_type: text
+        description: Name as recorded in source; may disagree with tier (see dq_flags_silver).
+
+  - name: facility_performance_gold
+    description: >
+      Reporting performance per facility. Timeliness is not in this extract
+      (null; from DHIS2 dataset completion registrations in production).
+      The performance score is PROVISIONAL until agreed with the MoH: the
+      average of extract completeness and HMIS completeness, 0-100.
+    columns:
+      - name: facility_id
+        data_type: text
+        data_tests: [unique, not_null]
+
+      - name: extract_completeness
+        data_type: numeric
+        description: Reportable months / expected months (Jan-Nov 2024).
+
+      - name: hmis_reporting_completeness
+        data_type: numeric
+        description: HMIS completeness from the governance file (one snapshot value).
+
+      - name: reporting_timeliness
+        data_type: numeric
+        description: Not available in this extract.
+
+      - name: performance_score
+        data_type: numeric
+        data_tests: [not_null]
+
+      - name: performance_band
+        data_type: text
+        description: Good (80+), Fair (60-79), Poor (under 60).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Good', 'Fair', 'Poor']

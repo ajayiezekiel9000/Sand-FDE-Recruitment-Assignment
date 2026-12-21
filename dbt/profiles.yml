@@ -1,0 +1,12 @@
+bulletin:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: localhost
+      port: 5432
+      user: bulletin
+      password: bulletin
+      dbname: health
+      schema: public
+      threads: 4

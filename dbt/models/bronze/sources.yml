@@ -1,0 +1,440 @@
+version: 2
+
+# ---------------------------------------------------------------------------
+# RAW LANDING ZONE
+# Prototype: the five CSVs, loaded unchanged by `dbt seed` into schema "raw".
+# Production: the same tables are written by the scheduled DHIS2 Web API
+# ingestion job (CSV/Excel export as fallback). Nothing downstream changes.
+#
+# Tests here check the "contract" of what we receive. Key and grain checks
+# are errors; value-set checks are warnings, so bad values are reported for
+# the data owner without stopping the pipeline.
+# ---------------------------------------------------------------------------
+
+sources:
+  - name: raw
+    description: >
+      Landing zone for MoH source extracts. Data is stored exactly as received;
+      all cleaning happens in silver.
+    schema: raw
+    tables:
+      - name: facilities
+        description: >
+          Facility master list: location, tier and newborn-care equipment.
+          One row per facility.
+        columns:
+          - name: facility_id
+            data_type: text
+            description: Facility code.
+            data_tests:
+              - unique
+              - not_null
+
+          - name: facility_name
+            data_type: text
+            description: Facility name. It contains Hospital or Health Center.
+            data_tests:
+              - not_null
+
+          - name: district
+            data_type: text
+            description: Administrative district.
+            data_tests:
+              - not_null
+
+          - name: province
+            data_type: text
+            description: Province.
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: ['Kigali City', 'Northern', 'Southern', 'Eastern', 'Western'] # I can specify more cities since it hardly changed
+
+          - name: tier_level
+            data_type: text
+            description: Level of care.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Health Center', 'District', 'Provincial', 'Referral'] # I can also have a closed list here
+
+          - name: gps_lat
+            data_type: double precision
+            description: Latitude. 
+
+          - name: gps_lon
+            data_type: double precision
+            description: Longitude.
+
+          - name: nicu_available
+            data_type: text
+            description: Checks whether the facility has a neonatal intensive care unit.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No', 'Partial']
+
+          - name: nicu_beds
+            data_type: integer
+            description: Number of NICU beds.
+
+          - name: incubators_functional
+            data_type: integer
+            description: Functional incubators.
+
+          - name: incubators_total
+            data_type: integer
+            description: Total incubators, functional or not.
+
+          - name: radiant_warmers
+            data_type: integer
+            description: Number of radiant warmers.
+
+          - name: phototherapy_units
+            data_type: integer
+            description: Number of phototherapy units.
+
+          - name: cpap_machines
+            data_type: integer
+            description: Number of CPAP machines.
+
+          - name: resuscitation_tables
+            data_type: integer
+            description: Number of newborn resuscitation tables.
+
+          - name: kangaroo_care_space
+            data_type: text
+            description: Dedicated space for kangaroo mother care.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No', 'Partial']
+                  config:
+                    severity: warn
+
+          - name: electricity_reliable
+            data_type: text
+            description: Reliable grid electricity.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No']
+                  config:
+                    severity: warn
+
+          - name: backup_generator
+            data_type: text
+            description: Backup generator available.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No']
+                  config:
+                    severity: warn
+
+
+      - name: clinical_neonatal
+        description: >
+          Monthly maternal and newborn outcomes per facility. Expected grain is one row per facility per month.
+
+        columns:
+          - name: facility_id
+            data_type: text
+            description: Reporting facility.
+            data_tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('raw', 'facilities')
+                    field: facility_id
+
+          - name: reporting_month
+            data_type: varchar
+            description: Reporting period as text, YYYY-MM.
+            data_tests:
+              - not_null
+
+          - name: total_deliveries
+            data_type: integer
+            description: All deliveries in the month (live births + stillbirths).
+            data_tests:
+              - not_null
+
+          - name: live_births
+            data_type: integer
+            description: Live births.
+            data_tests:
+              - not_null
+
+          - name: neonatal_deaths_0_7d
+            data_type: integer
+            description: Early neonatal deaths (0-7 days).
+
+          - name: neonatal_deaths_8_28d
+            data_type: integer
+            description: Late neonatal deaths (8-28 days).
+
+          - name: stillbirths
+            data_type: integer
+            description: Stillbirths.
+
+          - name: death_birth_asphyxia
+            data_type: integer
+            description: Neonatal deaths attributed to birth asphyxia.
+
+          - name: death_prematurity
+            data_type: integer
+            description: Neonatal deaths attributed to prematurity.
+
+          - name: death_sepsis
+            data_type: integer
+            description: Neonatal deaths attributed to sepsis.
+
+          - name: death_congenital
+            data_type: integer
+            description: Neonatal deaths attributed to congenital anomalies.
+
+          - name: death_other
+            data_type: integer
+            description: Neonatal deaths from other causes.
+
+          - name: avg_gestational_age
+            data_type: double precision
+            description: Average gestational age at birth (weeks).
+
+          - name: preterm_births_28_32w
+            data_type: integer
+            description: Very preterm births (28-32 weeks).
+
+          - name: preterm_births_32_37w
+            data_type: integer
+            description: Moderate/late preterm births (32-37 weeks).
+
+          - name: apgar_less_7_at_5min
+            data_type: integer
+            description: Births with Apgar score below 7 at 5 minutes.
+
+          - name: birth_weight_less_2500g
+            data_type: integer
+            description: Low birth weight births (under 2,500 g).
+
+      
+      - name: governance
+        description: >
+          Quality-of-care and governance indicators per facility.
+          Percentages arrive as text.
+        columns:
+          - name: facility_id
+            data_type: text
+            data_tests:
+              - unique
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('raw', 'facilities')
+                    field: facility_id
+
+          - name: newborn_protocol_exists
+            data_type: text
+            description: Whether a newborn care protocol exists.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No', 'Outdated']
+                  config:
+                    severity: warn
+
+          - name: protocol_last_updated
+            data_type: varchar
+            description: Last protocol update, YYYY-MM or "Never".
+
+          - name: death_audits_conducted_pct
+            data_type: varchar
+            description: Share of neonatal deaths audited (text, e.g. "63%").
+
+          - name: staff_trained_on_protocol_pct
+            data_type: varchar
+            description: Share of staff trained on the protocol (text).
+
+          - name: quality_improvement_active
+            data_type: text
+            description: Active quality improvement programme.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No']
+                  config:
+                    severity: warn
+
+          - name: supervision_visits_quarterly
+            data_type: integer
+            description: Supervision visits per quarter.
+
+          - name: hmis_reporting_completeness
+            data_type: varchar
+            description: HMIS reporting completeness (text, e.g. "89%"). Used in the bulletin's performance score.
+
+          - name: bag_mask_ventilation_competency
+            data_type: varchar
+            description: Staff competency in bag-mask ventilation (text).
+
+          - name: thermal_care_protocol_compliance
+            data_type: varchar
+            description: Compliance with thermal care protocol (text).
+
+          - name: infection_prevention_score
+            data_type: varchar
+            description: Infection prevention score (text).
+
+      
+      - name: healthcare_workers
+        description: Staffing per facility.
+        columns:
+          - name: facility_id
+            data_type: text
+            data_tests:
+              - unique
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('raw', 'facilities')
+                    field: facility_id
+
+          - name: total_nurses
+            data_type: integer
+            description: Total nurses.
+
+          - name: neonatal_trained_nurses
+            data_type: integer
+            description: Nurses with neonatal training.
+
+          - name: midwives
+            data_type: integer
+            description: Midwives.
+
+          - name: obstetricians
+            data_type: integer
+            description: Obstetricians.
+
+          - name: pediatricians
+            data_type: integer
+            description: Paediatricians.
+
+          - name: neonatologists
+            data_type: integer
+            description: Neonatologists.
+
+          - name: anesthetists
+            data_type: integer
+            description: Anaesthetists.
+
+          - name: last_neonatal_training_date
+            data_type: varchar
+            description: Last neonatal training, YYYY-MM or "Never".
+
+          - name: staff_per_delivery_2024
+            data_type: double precision
+            description: Staff per delivery in 2024.
+
+          - name: night_shift_coverage
+            data_type: text
+            description: Night shift coverage. Check that "None" was not loaded as NULL.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Full', 'Partial', 'None']
+                  config:
+                    severity: warn
+
+      
+      - name: operations
+        description: Referrals, oxygen, transport and supplies per facility.
+        columns:
+          - name: facility_id
+            data_type: text
+            data_tests:
+              - unique
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('raw', 'facilities')
+                    field: facility_id
+
+          - name: avg_referral_time_hrs
+            data_type: double precision
+            description: Average referral time in hours.
+
+          - name: referrals_out_monthly
+            data_type: integer
+            description: Referrals sent out per month.
+
+          - name: referrals_in_monthly
+            data_type: integer
+            description: Referrals received per month.
+
+          - name: oxygen_cylinders_available
+            data_type: integer
+            description: Oxygen cylinders available.
+
+          - name: oxygen_concentrators
+            data_type: integer
+            description: Oxygen concentrators.
+
+          - name: oxygen_plant
+            data_type: text
+            description: On-site oxygen plant.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No']
+                  config:
+                    severity: warn
+
+          - name: ambulance_available
+            data_type: text
+            description: Ambulance available.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No']
+                  config:
+                    severity: warn
+
+          - name: kangaroo_care_practiced
+            data_type: text
+            description: Kangaroo mother care practised.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No', 'Partial']
+                  config:
+                    severity: warn
+
+          - name: essential_drugs_stockouts_days
+            data_type: integer
+            description: Days of essential drug stockouts.
+
+          - name: antibiotics_available
+            data_type: text
+            description: How often antibiotics are available.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Always', 'Usually', 'Sometimes', 'Rarely']
+                  config:
+                    severity: warn
+
+          - name: surfactant_available
+            data_type: text
+            description: Surfactant available.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['Yes', 'No']
+                  config:
+                    severity: warn
+                 
+          - name: referral_feedback_rate
+            description: Share of referrals with feedback (text, e.g. "70%").
+            data_type: varchar

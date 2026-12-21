@@ -1,0 +1,223 @@
+version: 2
+
+# ---------------------------------------------------------------------------
+# SILVER: cleaned, typed and checked data. One model per bronze table, plus
+# dq_flags_silver, the reviewer's list of data-quality issues.
+# Rows are never silently dropped: problems are flagged, and only rows with
+# is_reportable = true feed the gold (bulletin) layer.
+# ---------------------------------------------------------------------------
+
+models:
+
+  - name: facilities_silver
+    description: >
+      Facility master list with the facility type taken from the name and
+      flags for type/tier mismatches, GPS outside Rwanda and inconsistent
+      NICU or incubator counts.
+
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Facility code (primary key).
+        data_tests:
+          - unique
+          - not_null
+
+      - name: facility_type_from_name
+        data_type: text
+        description: Hospital or Health Center, as stated in the facility name.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Hospital', 'Health Center']
+
+      - name: tier_level
+        data_type: text
+        description: Tier as recorded in the source. Disagrees with the name for many facilities.
+
+      - name: is_type_tier_mismatch
+        data_type: boolean
+        description: True when the name and tier_level disagree.
+
+      - name: is_gps_outside_rwanda
+        data_type: boolean
+        description: True when the coordinates fall outside Rwanda's approximate bounding box.
+
+      - name: is_nicu_inconsistent
+        data_type: boolean
+        description: True when a NICU is reported as available with no beds.
+
+      - name: is_incubator_count_invalid
+        data_type: boolean
+        description: True when functional incubators exceed the total.
+
+  - name: clinical_neonatal_silver
+    description: >
+      Monthly clinical data per facility, typed, with month and quarter, total
+      neonatal deaths and total preterm births. Duplicate months (2024-01 and
+      2024-03) are kept but flagged; is_reportable marks the rows the bulletin uses.
+    data_tests:
+      # Among reportable rows, there must be exactly one per facility per month.
+      - unique:
+          column_name: "facility_id || '-' || reporting_month"
+          config:
+            where: "is_reportable"
+
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Reporting facility.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('facilities_silver')
+                field: facility_id
+
+      - name: month_start
+        data_type: date
+        description: First day of the reporting month.
+        data_tests:
+          - not_null
+
+      - name: report_quarter
+        data_type: integer
+        description: Calendar quarter (1-4).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+                quote: false
+
+      - name: neonatal_deaths_total
+        data_type: integer
+        description: Deaths in the first 28 days (0-7 days + 8-28 days).
+
+      - name: preterm_births_total
+        data_type: integer
+        description: Preterm births, 28-37 weeks.
+
+      - name: records_in_period
+        data_type: bigint
+        description: Number of source rows for this facility and month. Should be 1.
+
+      - name: is_conflicting_duplicate
+        data_type: boolean
+        description: True when the month appears more than once with different values.
+
+      - name: is_births_mismatch
+        data_type: boolean
+        description: True when live births + stillbirths do not equal total deliveries.
+
+      - name: is_death_cause_mismatch
+        data_type: boolean
+        description: True when causes of death do not add up to total neonatal deaths.
+
+      - name: is_reportable
+        data_type: boolean
+        description: True when the row passes every blocking check and can feed the bulletin.
+        data_tests:
+          - not_null
+
+  - name: governance_silver
+    description: >
+      Governance and quality-of-care indicators. Percentages are decimals
+      (0.63 = 63%); "Never" dates are null with a matching flag.
+
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Facility code.
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('facilities_silver')
+                field: facility_id
+
+      - name: hmis_reporting_completeness
+        data_type: numeric
+        description: HMIS reporting completeness as a decimal. Used in the facility performance score.
+        data_tests:
+          - not_null
+
+      - name: protocol_last_updated
+        data_type: date
+        description: Date the newborn protocol was last updated; null if never.
+
+      - name: protocol_never_updated
+        data_type: boolean
+        description: True when the source says "Never".
+
+  - name: healthcare_workers_silver
+    description: Staffing per facility. Not used in the v1 bulletin; ready for phase 2.
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Facility code.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: never_trained_neonatal
+        data_type: boolean
+        description: True when the facility has never had neonatal training.
+
+      - name: night_shift_coverage
+        data_type: text
+        description: Full, Partial or None.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Full', 'Partial', 'None']
+
+  - name: operations_silver
+    description: Referrals, oxygen, transport and supplies. Not used in the v1 bulletin but will be considered in phase 2.
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Facility code.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: referral_feedback_rate
+        data_type: numeric
+        description: Share of referrals with feedback, as a decimal.
+
+  - name: dq_flags_silver
+    description: >
+      One row per data-quality issue for the reviewer to check before sign-off.
+      high = figures excluded from the bulletin; medium = figures reported but
+      grouping or mapping may be wrong; low = informational for the data owner.
+    columns:
+      - name: check_name
+        data_type: text
+        description: Name of the check that found the issue.
+        data_tests:
+          - not_null
+
+      - name: severity
+        data_type: text
+        description: high, medium or low.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['high', 'medium', 'low']
+
+      - name: facility_id
+        data_type: text
+        description: Facility affected.
+        data_tests:
+          - not_null
+
+      - name: period
+        data_type: text
+        description: Reporting month affected (null for facility-level issues).
+
+      - name: detail
+        data_type: text
+        description: Description of the issue.

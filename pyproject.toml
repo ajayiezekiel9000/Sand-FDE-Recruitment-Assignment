@@ -1,0 +1,7 @@
+[project]
+name = "sand-assignment-dbt"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "dbt-postgres>=1.11.0",
+]

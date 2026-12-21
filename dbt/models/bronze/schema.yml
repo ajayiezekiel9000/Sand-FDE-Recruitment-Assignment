@@ -1,0 +1,155 @@
+version: 2
+
+# ---------------------------------------------------------------------------
+# BRONZE: source data exactly as received, plus load-audit columns.
+# Column-level value checks already run on the sources (sources.yml), so they
+# are not repeated here. Bronze tests check only:
+#   - the expected grain of each table
+#   - that the audit columns were added
+# Grain problems warn (and are stored for review) instead of failing, so the
+# pipeline keeps running and silver can handle them.
+# ---------------------------------------------------------------------------
+
+models:
+
+  - name: clinical_neonatal_bronze
+    description: >
+      Monthly maternal and newborn outcomes per facility, unchanged from
+      raw.clinical_neonatal. Expected grain: one row per facility per month.
+      Known issue: 2024-02 is missing and 2024-01 / 2024-03 appear twice for
+      every facility; handled in silver.
+
+    data_tests:
+      - unique:
+          column_name: "facility_id || '-' || reporting_month"
+          config:
+            severity: warn
+            store_failures: true
+
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Reporting facility.
+        data_tests:
+          - not_null
+
+      - name: reporting_month
+        data_type: varchar
+        description: Reporting period as text, YYYY-MM.
+        data_tests:
+          - not_null
+
+      - name: _loaded_at
+        data_type: timestamp with time zone
+        description: Timestamp when the row was loaded into bronze.
+        data_tests:
+          - not_null
+
+      - name: _source_file
+        data_type: text
+        description: Name of the file or extract the row came from.
+        data_tests:
+          - not_null
+
+  - name: facilities_bronze
+    description: >
+      Facility master list, unchanged from raw.facilities. One row per facility.
+      Known issues: facility type in the name can disagree with tier_level;
+      some GPS points fall outside Rwanda; ID prefixes are not unique per district.
+
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Facility code (primary key).
+        data_tests:
+          - unique
+          - not_null
+
+      - name: _loaded_at
+        data_type: timestamp with time zone
+        description: Timestamp when the row was loaded into bronze.
+        data_tests:
+          - not_null
+          
+      - name: _source_file
+        data_type: text
+        description: Name of the file or extract the row came from.
+        data_tests:
+          - not_null
+
+  - name: governance_bronze
+    description: >
+      Quality-of-care and governance indicators per facility, unchanged from
+      raw.governance. Percentages are still text (e.g. "63%") and dates may be
+      "Never"; converted in silver. One row per facility.
+
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Facility code.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: _loaded_at
+        data_type: timestamp with time zone
+        description: Timestamp when the row was loaded into bronze.
+        data_tests:
+          - not_null
+
+      - name: _source_file
+        data_type: text
+        description: Name of the file or extract the row came from.
+        data_tests:
+          - not_null
+
+  - name: healthcare_workers_bronze
+    description: >
+      Staffing per facility, unchanged from raw.healthcare_workers.
+      Not used in the v1 bulletin; kept for phase 2 analysis. One row per facility.
+
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Facility code.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: _loaded_at
+        data_type: timestamp with time zone
+        description: Timestamp when the row was loaded into bronze.
+        data_tests:
+          - not_null
+
+      - name: _source_file
+        data_type: text
+        description: Name of the file or extract the row came from.
+        data_tests:
+          - not_null
+
+  - name: operations_bronze
+    description: >
+      Referrals, oxygen, transport and supplies per facility, unchanged from
+      raw.operations. Not used in the v1 bulletin; kept for phase 2 analysis.
+      One row per facility.
+
+    columns:
+      - name: facility_id
+        data_type: text
+        description: Facility code.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: _loaded_at
+        data_type: timestamp with time zone
+        description: Timestamp when the row was loaded into bronze.
+        data_tests:
+          - not_null
+          
+      - name: _source_file
+        data_type: text
+        description: Name of the file or extract the row came from.
+        data_tests:
+          - not_null
