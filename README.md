@@ -57,8 +57,9 @@ uv run dbt build --profiles-dir .
 
 # 4. Open Superset on http://localhost:8088  → username: admin / password:admin
 # 5. Import the dashboard
-#    Dashboards → Import (top right) → superset/dashboard_export.zip
-#    Enter the  database password `bulletin` when prompted.
+# View all in Dashboards Area → Import (top right) → superset/dashboard_export.zip
+# Enter the  database password `bulletin` when prompted. The import brings in the datasets, so nothing needs re-pointing.
+
 ```
 
 `dbt build` runs every model and test in dependency order. To regenerate the docs site:
